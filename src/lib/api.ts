@@ -1,4 +1,5 @@
 import type { ChatMessage, Quote } from "./types";
+import { trackedFetch } from "./rate-limits";
 
 export class ApiError extends Error {
   constructor(public provider: string, message: string, public status?: number) {
@@ -23,7 +24,7 @@ const groqHeaders = (key: string): Record<string, string> =>
 
 /* ---------- Finnhub: prices, profiles ---------- */
 export async function finnhubQuote(ticker: string, key: string): Promise<Quote> {
-  const r = await fetch(finnhubUrl(`quote?symbol=${encodeURIComponent(ticker)}`, key));
+  const r = await trackedFetch("finnhub", Boolean(key.trim()), finnhubUrl(`quote?symbol=${encodeURIComponent(ticker)}`, key));
   if (!r.ok) throw new ApiError("Finnhub", describe("Finnhub", r.status), r.status);
   const q = (await r.json()) as Quote;
   if (!q || (q.c === 0 && q.pc === 0)) throw new ApiError("Finnhub", `No US quote found for ${ticker}.`);
@@ -31,7 +32,7 @@ export async function finnhubQuote(ticker: string, key: string): Promise<Quote> 
 }
 
 export async function finnhubProfile(ticker: string, key: string): Promise<{ name: string }> {
-  const r = await fetch(finnhubUrl(`stock/profile2?symbol=${encodeURIComponent(ticker)}`, key));
+  const r = await trackedFetch("finnhub", Boolean(key.trim()), finnhubUrl(`stock/profile2?symbol=${encodeURIComponent(ticker)}`, key));
   if (!r.ok) throw new ApiError("Finnhub", describe("Finnhub", r.status), r.status);
   const p = (await r.json()) as { name?: string };
   return { name: p.name ?? ticker };
@@ -54,7 +55,7 @@ export async function polygonBars(ticker: string, range: Range, key: string): Pr
   }[range];
   from.setDate(from.getDate() - cfg.days);
   const url = massiveUrl(`v2/aggs/ticker/${encodeURIComponent(ticker)}/range/${cfg.mult}/${cfg.span}/${ymd(from)}/${ymd(to)}?adjusted=true&sort=asc&limit=50000`, key);
-  const r = await fetch(url);
+  const r = await trackedFetch("massive", Boolean(key.trim()), url);
   if (!r.ok) throw new ApiError("Polygon", describe("Polygon", r.status), r.status);
   const j = (await r.json()) as { results?: Bar[] };
   let bars = j.results ?? [];
@@ -67,7 +68,7 @@ export async function polygonBars(ticker: string, range: Range, key: string): Pr
 }
 
 export async function polygonDayStats(ticker: string, key: string): Promise<Bar | null> {
-  const r = await fetch(massiveUrl(`v2/aggs/ticker/${encodeURIComponent(ticker)}/prev?adjusted=true`, key));
+  const r = await trackedFetch("massive", Boolean(key.trim()), massiveUrl(`v2/aggs/ticker/${encodeURIComponent(ticker)}/prev?adjusted=true`, key));
   if (!r.ok) throw new ApiError("Polygon", describe("Polygon", r.status), r.status);
   const j = (await r.json()) as { results?: Bar[] };
   return j.results?.[0] ?? null;
@@ -78,14 +79,14 @@ export async function dailyBars(ticker: string, key: string): Promise<Bar[]> {
   const to = new Date();
   const from = new Date();
   from.setDate(from.getDate() - 180);
-  const r = await fetch(massiveUrl(`v2/aggs/ticker/${encodeURIComponent(ticker)}/range/1/day/${ymd(from)}/${ymd(to)}?adjusted=true&sort=asc&limit=500`, key));
+  const r = await trackedFetch("massive", Boolean(key.trim()), massiveUrl(`v2/aggs/ticker/${encodeURIComponent(ticker)}/range/1/day/${ymd(from)}/${ymd(to)}?adjusted=true&sort=asc&limit=500`, key));
   if (!r.ok) throw new ApiError("Polygon", describe("Polygon", r.status), r.status);
   return ((await r.json()) as { results?: Bar[] }).results ?? [];
 }
 
 /** Every US stock's bar for one session (YYYY-MM-DD). Empty on weekends/holidays. */
 export async function groupedDaily(date: string, key: string): Promise<(Bar & { T: string })[]> {
-  const r = await fetch(massiveUrl(`v2/aggs/grouped/locale/us/market/stocks/${date}?adjusted=true`, key));
+  const r = await trackedFetch("massive", Boolean(key.trim()), massiveUrl(`v2/aggs/grouped/locale/us/market/stocks/${date}?adjusted=true`, key));
   if (!r.ok) throw new ApiError("Polygon", describe("Polygon", r.status), r.status);
   return ((await r.json()) as { results?: (Bar & { T: string })[] }).results ?? [];
 }
@@ -101,7 +102,7 @@ export async function groqGenerate(
   json = false,
   model: string = DEFAULT_GROQ_MODEL,
 ): Promise<string> {
-  const r = await fetch(groqUrl(key), {
+  const r = await trackedFetch("groq", Boolean(key.trim()), groqUrl(key), {
     method: "POST",
     headers: groqHeaders(key),
     body: JSON.stringify({
@@ -137,7 +138,7 @@ export async function groqStream(
   model: string = DEFAULT_GROQ_MODEL,
   onToken?: (chunk: string, full: string) => void,
 ): Promise<string> {
-  const r = await fetch(groqUrl(key), {
+  const r = await trackedFetch("groq", Boolean(key.trim()), groqUrl(key), {
     method: "POST",
     headers: groqHeaders(key),
     body: JSON.stringify({

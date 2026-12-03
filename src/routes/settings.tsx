@@ -9,14 +9,15 @@ import { GROQ_MODELS } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { KeyStatusPanel } from "@/components/app/KeyStatusPanel";
 
 export const Route = createFileRoute("/settings")({
   head: () => ({
     meta: [
       { title: "Settings · Ticker Desk" },
-      { name: "description", content: "Manage your market data and AI API keys." },
+      { name: "description", content: "Manage market and AI keys, backup access, rate-limit activity and retry countdowns." },
       { property: "og:title", content: "Settings · Ticker Desk" },
-      { property: "og:description", content: "Manage your market data and AI API keys." },
+      { property: "og:description", content: "Manage market and AI keys, backup access, rate-limit activity and retry countdowns." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -45,6 +46,7 @@ function Settings() {
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="text-sm text-muted-foreground">Your keys are already built in. Only fill these in to override them.</p>
       </div>
+      <KeyStatusPanel />
       <form
         className="space-y-5 rounded-xl border border-border bg-card p-5"
         onSubmit={(e) => {
