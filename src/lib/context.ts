@@ -18,7 +18,7 @@ export function buildPortfolioContext(
 ) {
   const b = budgetLeft(budget, holdings);
   const cash = b
-    ? `total budget ${fmtUsd(b.budget)}, spent on logged buys ${fmtUsd(b.spent)}, CASH LEFT TO TRADE ${fmtUsd(b.left)}${b.left <= 0 ? " (fully invested — a new buy means selling something first)" : ""}`
+    ? `trading capital including realized gains/losses ${fmtUsd(b.budget)}, remaining buys' cost basis ${fmtUsd(b.spent)}, CASH LEFT TO TRADE ${fmtUsd(b.left)}${b.left <= 0 ? " (fully invested — a new buy means selling something first)" : ""}`
     : "not set (ask the user to set their budget at the top of the dashboard)";
   const t = computeTotals(holdings, quotes);
   const day = dayChange(holdings, quotes);
@@ -58,7 +58,7 @@ BUDGET: ${cash}
 PORTFOLIO: ${portfolio}
 POSITIONS:
 ${pos}
-TRADE HISTORY (oldest first):
+REMAINING BUYS (oldest first; sold shares already removed):
 ${trades}
 WATCHLIST (not owned):
 ${watch}

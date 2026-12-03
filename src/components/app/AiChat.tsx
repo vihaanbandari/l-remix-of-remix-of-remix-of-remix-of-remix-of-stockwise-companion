@@ -64,11 +64,11 @@ ${buildPortfolioContext(holdings, watchlist, quotes, signals, movers.data?.mover
   };
 
   return (
-    <section className="flex h-[560px] flex-col rounded-2xl border border-primary/30 bg-card shadow-(--shadow-elegant)">
+    <section className="flex h-[560px] min-w-0 flex-col rounded-2xl border border-primary/30 bg-card shadow-(--shadow-elegant)">
       <div className="flex items-center justify-between border-b border-border p-4">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <Sparkles className="h-4 w-4 text-primary-glow" />
-          <div><h2 className="font-display font-semibold">Ask the AI</h2><p className="text-xs text-muted-foreground">It sees every trade you logged and how each one is doing.</p></div>
+          <div className="min-w-0"><h2 className="font-display font-semibold">Ask the AI</h2><p className="text-xs text-muted-foreground">It sees every trade you logged and how each one is doing.</p></div>
         </div>
         {chat.length > 0 && (
           <Button variant="ghost" size="sm" onClick={() => setChat([])}>

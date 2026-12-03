@@ -5,20 +5,23 @@ import { budgetLeft, fmtUsd } from "@/lib/portfolio";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 export function BudgetBar() {
-  const { budget, setBudget, holdings } = useStore();
+  const { budget, setBudget, holdings, savingTrade, ready } = useStore();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const b = budgetLeft(budget, holdings);
   const open = editing || !b;
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const n = Number(draft.replace(/[$,\s]/g, ""));
-    if (!(n > 0)) return;
-    setBudget(n);
-    setEditing(false);
+    if (!Number.isFinite(n) || !(n > 0)) return;
+    try {
+      await setBudget(n);
+      setEditing(false);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Couldn't save your budget."); }
   };
 
   return (
@@ -30,8 +33,8 @@ export function BudgetBar() {
         </div>
         {b && !editing && (
           <div className="tabular col-span-2 grid grid-cols-3 gap-4 sm:ml-auto sm:flex sm:gap-8">
-            <Cell label="Budget" value={fmtUsd(b.budget)} />
-            <Cell label="Spent on buys" value={fmtUsd(b.spent)} />
+            <Cell label="Trading capital" value={fmtUsd(b.budget)} />
+            <Cell label="In stocks" value={fmtUsd(b.spent)} />
             <Cell label="Cash left" value={fmtUsd(b.left)} tone={b.left > 0 ? "text-gain" : "text-loss"} big />
           </div>
         )}
@@ -41,9 +44,9 @@ export function BudgetBar() {
           </Button>
         )}
         {open && (
-          <form onSubmit={save} className="col-span-2 flex items-center gap-2 sm:ml-auto">
+          <form onSubmit={(e) => { void save(e); }} className="col-span-2 flex items-center gap-2 sm:ml-auto">
             <Input aria-label="Total budget" inputMode="decimal" placeholder="e.g. 300" value={draft} onChange={(e) => setDraft(e.target.value)} className="w-36" autoFocus={editing} />
-            <Button type="submit" size="sm">Save budget</Button>
+            <Button type="submit" size="sm" disabled={!ready || savingTrade}>Save budget</Button>
             {editing && <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>}
           </form>
         )}

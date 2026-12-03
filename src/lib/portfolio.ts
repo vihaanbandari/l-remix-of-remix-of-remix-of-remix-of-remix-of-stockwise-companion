@@ -138,9 +138,50 @@ export function technicalEvidence(q: Quote): string[] {
   ];
 }
 
-/** Cash left to trade: the budget minus what's been spent on logged buys. Null when no budget is set. */
+/** Cash left is trading capital (including realized gains/losses) less remaining cost basis. */
 export function budgetLeft(budget: number | null, holdings: { shares: number; price: number }[]) {
-  if (budget === null || !(budget > 0)) return null;
+  if (budget === null || !Number.isFinite(budget)) return null;
   const spent = holdings.reduce((a, h) => a + h.shares * h.price, 0);
   return { budget, spent, left: budget - spent };
+}
+
+export type TradingAccount = { holdings: Holding[]; budget: number | null };
+
+/** Consume oldest buys first; add only realized P/L to capital so released basis isn't counted twice. */
+export function sellPosition(account: TradingAccount, ticker: string, shares: number, price: number) {
+  const lots = account.holdings.filter((h) => h.ticker === ticker).sort((a, b) => a.addedAt - b.addedAt || a.id.localeCompare(b.id));
+  const owned = lots.reduce((sum, h) => sum + h.shares, 0);
+  if (!Number.isFinite(shares) || shares <= 0 || shares > owned) throw new Error(`Enter shares greater than 0 and no more than ${owned}.`);
+  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(shares * price)) throw new Error("Enter a sale price greater than 0.");
+  let remaining = shares;
+  let cost = 0;
+  const consumed = new Map<string, number>();
+  for (const h of lots) {
+    const sold = Math.min(remaining, h.shares);
+    cost += sold * h.price;
+    consumed.set(h.id, sold);
+    remaining = Number(Math.max(0, remaining - sold).toPrecision(15));
+    if (remaining === 0) break;
+  }
+  const holdings = account.holdings.flatMap((h) => {
+    const sold = consumed.get(h.id) ?? 0;
+    return sold >= h.shares ? [] : [{ ...h, shares: Number((h.shares - sold).toPrecision(15)) }];
+  });
+  const proceeds = shares * price;
+  const realized = proceeds - cost;
+  const capital = account.budget ?? account.holdings.reduce((sum, h) => sum + h.shares * h.price, 0);
+  return { holdings, budget: capital + realized, proceeds, realized };
+}
+
+/** Only accept complete, valid financial snapshots from storage. */
+export function isTradingAccount(value: unknown): value is TradingAccount {
+  if (!value || typeof value !== "object" || !("budget" in value) || !("holdings" in value)) return false;
+  return (value.budget === null || (typeof value.budget === "number" && Number.isFinite(value.budget))) &&
+    Array.isArray(value.holdings) && value.holdings.every((h: unknown) => {
+      if (!h || typeof h !== "object") return false;
+      return "id" in h && typeof h.id === "string" && "ticker" in h && typeof h.ticker === "string" &&
+        "shares" in h && typeof h.shares === "number" && Number.isFinite(h.shares) && h.shares > 0 &&
+        "price" in h && typeof h.price === "number" && Number.isFinite(h.price) && h.price >= 0 &&
+        "addedAt" in h && typeof h.addedAt === "number" && Number.isFinite(h.addedAt);
+    });
 }

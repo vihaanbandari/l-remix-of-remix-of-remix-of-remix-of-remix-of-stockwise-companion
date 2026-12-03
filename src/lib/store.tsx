@@ -1,9 +1,10 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { DEFAULT_GROQ_MODEL, finnhubProfile, finnhubQuote } from "./api";
 import type { ApiKeys, ChatMessage, Holding, Quote } from "./types";
 import { supabase } from "./supabaseClient";
+import { isTradingAccount, sellPosition, type TradingAccount } from "./portfolio";
 
 function dbError(e: { message: string } | null) {
   if (e) toastOnce(`Couldn't sync with Supabase: ${e.message}`);
@@ -30,13 +31,15 @@ type Store = {
   addWatch: (t: string) => void;
   removeWatch: (t: string) => void;
   holdings: Holding[];
-  addHolding: (h: Omit<Holding, "id" | "addedAt">) => void;
-  removeHolding: (id: string) => void;
+  addHolding: (h: Omit<Holding, "id" | "addedAt">) => Promise<void>;
+  removeHolding: (id: string) => Promise<void>;
+  sellHolding: (ticker: string, shares: number, price: number) => Promise<number>;
+  savingTrade: boolean;
   chat: ChatMessage[];
   setChat: (c: ChatMessage[]) => void;
   /** Total trading budget in dollars; null until the user sets one. */
   budget: number | null;
-  setBudget: (b: number | null) => void;
+  setBudget: (b: number | null) => Promise<void>;
   chartTicker: string | null;
   openChart: (t: string | null) => void;
 };
@@ -51,22 +54,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [chat, setChatState] = useState<ChatMessage[]>([]);
   const [chartTicker, openChart] = useState<string | null>(null);
   const [budget, setBudgetState] = useState<number | null>(null);
+  const [savingTrade, setSavingTrade] = useState(false);
+  const writing = useRef(false);
+  const financialReady = useRef(false);
+  const account = useRef<TradingAccount>({ holdings: [], budget: null });
 
   useEffect(() => {
     setKeysState({ ...EMPTY_KEYS, ...read<Partial<ApiKeys>>(LS.keys, {}) });
     void (async () => {
-      setBudgetState(read<number | null>(LS.budget, null));
-      void supabase.from("settings").select("value").eq("key", "budget").maybeSingle().then(({ data, error }) => {
-        // The settings table is optional; without it the budget stays in this browser only.
-        if (!error && data && typeof data.value === "number") setBudgetState(data.value);
-      });
-      const [h, w, c] = await Promise.all([
+      const [h, w, c, saved, legacyBudget] = await Promise.all([
         supabase.from("holdings").select("*").order("added_at"),
         supabase.from("watchlist").select("*").order("position"),
         supabase.from("chat_messages").select("role,text").order("id", { ascending: false }).limit(40),
+        supabase.from("settings").select("value").eq("key", "trading_account").maybeSingle(),
+        supabase.from("settings").select("value").eq("key", "budget").maybeSingle(),
       ]);
       dbError(h.error); dbError(w.error); dbError(c.error);
-      setHoldings((h.data ?? []).map((r) => ({ id: r.id, ticker: r.ticker, shares: Number(r.shares), price: Number(r.price), addedAt: Number(r.added_at) })));
+      const next = isTradingAccount(saved.data?.value) ? saved.data.value : {
+        holdings: (h.data ?? []).map((r) => ({ id: r.id, ticker: r.ticker, shares: Number(r.shares), price: Number(r.price), addedAt: Number(r.added_at) })),
+        budget: typeof legacyBudget.data?.value === "number" ? legacyBudget.data.value : read<number | null>(LS.budget, null),
+      };
+      account.current = next;
+      financialReady.current = !saved.error && (isTradingAccount(saved.data?.value) || (!h.error && saved.data?.value == null));
+      setHoldings(next.holdings);
+      setBudgetState(next.budget);
       setWatch(w.error ? DEFAULT_WATCH : (w.data ?? []).map((r) => r.ticker as string));
       setChatState(((c.data ?? []) as ChatMessage[]).reverse());
       setReady(true);
@@ -77,6 +88,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!ready) return;
     localStorage.setItem(LS.keys, JSON.stringify(keys));
   }, [ready, keys]);
+
+  const saveAccount = async (next: TradingAccount) => {
+    if (!financialReady.current) throw new Error("Couldn't load your saved stocks and cash. Reload before making changes.");
+    if (!ready || writing.current) throw new Error("Please wait for the current trade to finish saving.");
+    writing.current = true;
+    setSavingTrade(true);
+    try {
+      // One row commits holdings and cash together; never show a sale that hasn't been saved.
+      const { error } = await supabase.from("settings").upsert({ key: "trading_account", value: next });
+      if (error) throw new Error(`Couldn't save your trade. Your stocks and cash haven't changed. ${error.message}`);
+      account.current = next;
+      setHoldings(next.holdings);
+      setBudgetState(next.budget);
+      try { localStorage.setItem(LS.budget, JSON.stringify(next.budget)); } catch { /* Database is authoritative. */ }
+    } finally {
+      writing.current = false;
+      setSavingTrade(false);
+    }
+  };
 
   const setChat = (next: ChatMessage[]) => {
     if (next.length === 0) void supabase.from("chat_messages").delete().gte("id", 0).then(({ error }) => dbError(error));
@@ -107,27 +137,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setWatch((w) => w.filter((x) => x !== t));
       },
       holdings,
-      addHolding: (h) => {
+      savingTrade,
+      addHolding: async (h) => {
+        if (!Number.isFinite(h.shares) || h.shares <= 0 || !Number.isFinite(h.price) || h.price <= 0) throw new Error("Shares and price must be positive numbers.");
         const row = { ...h, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, addedAt: Date.now() };
-        void supabase.from("holdings").insert({ id: row.id, ticker: row.ticker, shares: row.shares, price: row.price, added_at: row.addedAt }).then(({ error }) => dbError(error));
-        setHoldings((hs) => [...hs, row]);
+        await saveAccount({ ...account.current, holdings: [...account.current.holdings, row] });
       },
-      removeHolding: (id) => {
-        void supabase.from("holdings").delete().eq("id", id).then(({ error }) => dbError(error));
-        setHoldings((hs) => hs.filter((h) => h.id !== id));
+      removeHolding: async (id) => {
+        await saveAccount({ ...account.current, holdings: account.current.holdings.filter((h) => h.id !== id) });
+      },
+      sellHolding: async (ticker, shares, price) => {
+        const sale = sellPosition(account.current, ticker, shares, price);
+        await saveAccount({ holdings: sale.holdings, budget: sale.budget });
+        return sale.proceeds;
       },
       chat,
       setChat,
       budget,
-      setBudget: (b) => {
-        localStorage.setItem(LS.budget, JSON.stringify(b));
-        void supabase.from("settings").upsert({ key: "budget", value: b });
-        setBudgetState(b);
+      setBudget: async (b) => {
+        await saveAccount({ ...account.current, budget: b });
       },
       chartTicker,
       openChart,
     }),
-    [ready, keys, watchlist, holdings, chat, budget, chartTicker],
+    [ready, keys, watchlist, holdings, chat, budget, chartTicker, savingTrade],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

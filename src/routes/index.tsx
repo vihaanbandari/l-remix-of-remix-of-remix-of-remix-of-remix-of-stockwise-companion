@@ -30,12 +30,12 @@ function Dashboard() {
       </div>
       <BudgetBar />
       <PortfolioSummary />
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <AiChat />
         <LiveSignals />
       </div>
       <Scanner />
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Holdings />
         <WatchlistPanel compact />
       </div>
