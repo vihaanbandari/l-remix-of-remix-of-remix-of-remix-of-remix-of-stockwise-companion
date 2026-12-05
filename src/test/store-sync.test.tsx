@@ -88,7 +88,7 @@ describe("Supabase sync", () => {
     renderStore();
     await screen.findByText("ready");
     fireEvent.click(screen.getByRole("button", { name: "Sell test stock" }));
-    await waitFor(() => expect(mocks.upsert).toHaveBeenCalledWith({ key: "trading_account", value: { holdings: [], budget: 350 } }));
+    await waitFor(() => expect(mocks.upsert).toHaveBeenCalledWith({ key: "trading_account", value: expect.objectContaining({ holdings: [], budget: 350, history: [expect.objectContaining({ kind: "sell", ticker: "AAPL", total: 350, cashAfter: 350 })] }) }));
     expect(mocks.upsert).toHaveBeenCalledTimes(1);
     expect(JSON.parse(screen.getByTestId("account").textContent ?? "{}")).toEqual({ holdings: [], budget: 350 });
   });

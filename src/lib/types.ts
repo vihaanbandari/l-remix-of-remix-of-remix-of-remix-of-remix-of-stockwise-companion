@@ -15,4 +15,17 @@ export type Signal = {
   source: "ai" | "technical";
   setup?: TradeSetup | undefined;
 };
+/** One entry in the trade history. `cashAfter` is cash left right after it saved. */
+export type TradeEvent = {
+  id: string;
+  kind: "buy" | "sell" | "remove" | "capital";
+  at: number;
+  ticker?: string;
+  shares?: number;
+  price?: number;
+  total?: number;
+  realized?: number;
+  avgCost?: number;
+  cashAfter: number | null;
+};
 export type ChatMessage = { role: "user" | "model"; text: string };

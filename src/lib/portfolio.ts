@@ -1,4 +1,4 @@
-import type { Holding, Quote, SignalLabel } from "./types";
+import type { Holding, Quote, SignalLabel, TradeEvent } from "./types";
 
 export type PortfolioTotals = {
   value: number;
@@ -145,7 +145,7 @@ export function budgetLeft(budget: number | null, holdings: { shares: number; pr
   return { budget, spent, left: budget - spent };
 }
 
-export type TradingAccount = { holdings: Holding[]; budget: number | null };
+export type TradingAccount = { holdings: Holding[]; budget: number | null; history?: TradeEvent[] };
 
 /** Consume oldest buys first; add only realized P/L to capital so released basis isn't counted twice. */
 export function sellPosition(account: TradingAccount, ticker: string, shares: number, price: number) {
@@ -170,13 +170,14 @@ export function sellPosition(account: TradingAccount, ticker: string, shares: nu
   const proceeds = shares * price;
   const realized = proceeds - cost;
   const capital = account.budget ?? account.holdings.reduce((sum, h) => sum + h.shares * h.price, 0);
-  return { holdings, budget: capital + realized, proceeds, realized };
+  return { holdings, budget: capital + realized, proceeds, realized, cost };
 }
 
 /** Only accept complete, valid financial snapshots from storage. */
 export function isTradingAccount(value: unknown): value is TradingAccount {
   if (!value || typeof value !== "object" || !("budget" in value) || !("holdings" in value)) return false;
   return (value.budget === null || (typeof value.budget === "number" && Number.isFinite(value.budget))) &&
+    (!("history" in value) || value.history === undefined || Array.isArray(value.history)) &&
     Array.isArray(value.holdings) && value.holdings.every((h: unknown) => {
       if (!h || typeof h !== "object") return false;
       return "id" in h && typeof h.id === "string" && "ticker" in h && typeof h.ticker === "string" &&

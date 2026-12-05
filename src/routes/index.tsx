@@ -5,6 +5,7 @@ import { AiChat } from "@/components/app/AiChat";
 import { LiveSignals } from "@/components/app/LiveSignals";
 import { Holdings } from "@/components/app/Holdings";
 import { Scanner } from "@/components/app/Scanner";
+import { TradeHistory } from "@/components/app/TradeHistory";
 import { WatchlistPanel } from "@/components/app/WatchlistPanel";
 
 export const Route = createFileRoute("/")({
@@ -39,6 +40,7 @@ function Dashboard() {
         <Holdings />
         <WatchlistPanel compact />
       </div>
+      <TradeHistory />
     </div>
   );
 }

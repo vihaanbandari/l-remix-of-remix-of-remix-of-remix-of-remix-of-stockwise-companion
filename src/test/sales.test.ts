@@ -63,3 +63,10 @@ describe("stock sales", () => {
     expect(budgetLeft(sale.budget, sale.holdings)?.left).toBe(175);
   });
 });
+describe("trade history", () => {
+  it("records the sale's average cost so profit can be shown ($200 paid, $350 sold = +$150)", () => {
+    const sale = sellPosition({ budget: 200, holdings: [buy("old", 2, 100)] }, "AAPL", 2, 175);
+    expect(sale.cost / 2).toBe(100);
+    expect(sale.realized).toBe(150);
+  });
+});

@@ -2,9 +2,16 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { DEFAULT_GROQ_MODEL, finnhubProfile, finnhubQuote } from "./api";
-import type { ApiKeys, ChatMessage, Holding, Quote } from "./types";
+import type { ApiKeys, ChatMessage, Holding, Quote, TradeEvent } from "./types";
 import { supabase } from "./supabaseClient";
-import { isTradingAccount, sellPosition, type TradingAccount } from "./portfolio";
+import { budgetLeft, isTradingAccount, sellPosition, type TradingAccount } from "./portfolio";
+
+const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+/** Adds a history entry (newest first) with the cash left after the change. */
+function withEvent(next: TradingAccount, prev: TradingAccount, e: Omit<TradeEvent, "id" | "at" | "cashAfter">): TradingAccount {
+  const cashAfter = budgetLeft(next.budget, next.holdings)?.left ?? null;
+  return { ...next, history: [{ ...e, id: newId(), at: Date.now(), cashAfter }, ...(prev.history ?? [])].slice(0, 500) };
+}
 
 function dbError(e: { message: string } | null) {
   if (e) toastOnce(`Couldn't sync with Supabase: ${e.message}`);
@@ -35,6 +42,7 @@ type Store = {
   removeHolding: (id: string) => Promise<void>;
   sellHolding: (ticker: string, shares: number, price: number) => Promise<number>;
   savingTrade: boolean;
+  history: TradeEvent[];
   chat: ChatMessage[];
   setChat: (c: ChatMessage[]) => void;
   /** Total trading budget in dollars; null until the user sets one. */
@@ -55,6 +63,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [chartTicker, openChart] = useState<string | null>(null);
   const [budget, setBudgetState] = useState<number | null>(null);
   const [savingTrade, setSavingTrade] = useState(false);
+  const [history, setHistory] = useState<TradeEvent[]>([]);
   const writing = useRef(false);
   const financialReady = useRef(false);
   const account = useRef<TradingAccount>({ holdings: [], budget: null });
@@ -70,7 +79,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         supabase.from("settings").select("value").eq("key", "budget").maybeSingle(),
       ]);
       dbError(h.error); dbError(w.error); dbError(c.error);
-      const next = isTradingAccount(saved.data?.value) ? saved.data.value : {
+      const next: TradingAccount = isTradingAccount(saved.data?.value) ? saved.data.value : {
         holdings: (h.data ?? []).map((r) => ({ id: r.id, ticker: r.ticker, shares: Number(r.shares), price: Number(r.price), addedAt: Number(r.added_at) })),
         budget: typeof legacyBudget.data?.value === "number" ? legacyBudget.data.value : read<number | null>(LS.budget, null),
       };
@@ -78,6 +87,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       financialReady.current = !saved.error && (isTradingAccount(saved.data?.value) || (!h.error && saved.data?.value == null));
       setHoldings(next.holdings);
       setBudgetState(next.budget);
+      setHistory(next.history ?? []);
       setWatch(w.error ? DEFAULT_WATCH : (w.data ?? []).map((r) => r.ticker as string));
       setChatState(((c.data ?? []) as ChatMessage[]).reverse());
       setReady(true);
@@ -101,6 +111,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       account.current = next;
       setHoldings(next.holdings);
       setBudgetState(next.budget);
+      setHistory(next.history ?? []);
       try { localStorage.setItem(LS.budget, JSON.stringify(next.budget)); } catch { /* Database is authoritative. */ }
     } finally {
       writing.current = false;
@@ -137,30 +148,37 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setWatch((w) => w.filter((x) => x !== t));
       },
       holdings,
+      history,
       savingTrade,
       addHolding: async (h) => {
         if (!Number.isFinite(h.shares) || h.shares <= 0 || !Number.isFinite(h.price) || h.price <= 0) throw new Error("Shares and price must be positive numbers.");
-        const row = { ...h, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, addedAt: Date.now() };
-        await saveAccount({ ...account.current, holdings: [...account.current.holdings, row] });
+        const row = { ...h, id: newId(), addedAt: Date.now() };
+        const prev = account.current;
+        await saveAccount(withEvent({ ...prev, holdings: [...prev.holdings, row] }, prev, { kind: "buy", ticker: h.ticker, shares: h.shares, price: h.price, total: h.shares * h.price }));
       },
       removeHolding: async (id) => {
-        await saveAccount({ ...account.current, holdings: account.current.holdings.filter((h) => h.id !== id) });
+        const prev = account.current;
+        const lot = prev.holdings.find((h) => h.id === id);
+        const next = { ...prev, holdings: prev.holdings.filter((h) => h.id !== id) };
+        await saveAccount(lot ? withEvent(next, prev, { kind: "remove", ticker: lot.ticker, shares: lot.shares, price: lot.price, total: lot.shares * lot.price }) : next);
       },
       sellHolding: async (ticker, shares, price) => {
-        const sale = sellPosition(account.current, ticker, shares, price);
-        await saveAccount({ holdings: sale.holdings, budget: sale.budget });
+        const prev = account.current;
+        const sale = sellPosition(prev, ticker, shares, price);
+        await saveAccount(withEvent({ ...prev, holdings: sale.holdings, budget: sale.budget }, prev, { kind: "sell", ticker, shares, price, total: sale.proceeds, realized: sale.realized, avgCost: sale.cost / shares }));
         return sale.proceeds;
       },
       chat,
       setChat,
       budget,
       setBudget: async (b) => {
-        await saveAccount({ ...account.current, budget: b });
+        const prev = account.current;
+        await saveAccount(withEvent({ ...prev, budget: b }, prev, { kind: "capital", ...(b === null ? {} : { total: b }) }));
       },
       chartTicker,
       openChart,
     }),
-    [ready, keys, watchlist, holdings, chat, budget, chartTicker, savingTrade],
+    [ready, keys, watchlist, holdings, chat, budget, chartTicker, savingTrade, history],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
