@@ -66,8 +66,12 @@ function technical(t: string, q: Quote, held: boolean, setup?: TradeSetup): Sign
 
 /** Keeps one signal per stock and re-asks the AI when a stock moves 2%+ since its last check, or every 15 min. */
 export function SignalsProvider({ children }: { children: ReactNode }) {
-  const { keys, holdings, watchlist, ready } = useStore();
-  const tickers = useMemo(() => Array.from(new Set([...holdings.map((h) => h.ticker), ...watchlist])).slice(0, 12), [holdings, watchlist]);
+  const { keys, holdings, watchlist, ready, chartTicker } = useStore();
+  // The open chart's stock is always tracked so Hot Movers/search picks get a signal.
+  const tickers = useMemo(() => {
+    const base = Array.from(new Set([...holdings.map((h) => h.ticker), ...watchlist])).slice(0, 12);
+    return chartTicker && !base.includes(chartTicker) ? [...base, chartTicker] : base;
+  }, [holdings, watchlist, chartTicker]);
   const { quotes } = useQuotes(tickers);
   const [signals, setSignals] = useState<Record<string, Signal | undefined>>({});
   const [checking, setChecking] = useState<Set<string>>(new Set());
