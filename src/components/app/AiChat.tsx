@@ -14,7 +14,7 @@ const RULES = `How to answer:
 - Then at most 3 short bullets of reasons, using real numbers from the user's data below.
 - Plain words a beginner understands; if you must use a trading term, explain it in a few words.
 - No headings, no emojis, no long intros. Under 120 words unless the user asks for more.
-- You can see all of the user's trades, positions, profit/loss and signals below; use them, never ask the user for them.
+- You can see everything in the app: budget, cash, total profit, trade history, positions, watchlist, every signal with its reasoning, the market scan and which chart is open. You can see all of the user's trades, positions, profit/loss and signals below; use them, never ask the user for them.
 - If data is missing (e.g. no price), say so in one line.
 - This is an aggressive small-account desk: the user wants maximum upside and puts ALL available cash into one top play. Trades are held days, not years. Rank ideas by size of upside and speed; any stock price is fine.
 - For any buy, give entry, stop and target, the risk level, and exactly how many shares the CASH LEFT TO TRADE buys (all in), plus the dollar gain at target and dollar loss at stop. Always say how much cash is left after the buy.
@@ -24,7 +24,7 @@ const RULES = `How to answer:
 - Finish with "Not financial advice." only when you recommend buying or selling.`;
 
 export function AiChat() {
-  const { keys, holdings, watchlist, chat, setChat, budget } = useStore();
+  const { keys, holdings, watchlist, chat, setChat, budget, history, chartTicker } = useStore();
   const { quotes, signals } = useSignals();
   const movers = useMovers();
   const [input, setInput] = useState("");
@@ -50,7 +50,7 @@ export function AiChat() {
 
 ${RULES}
 
-${buildPortfolioContext(holdings, watchlist, quotes, signals, movers.data?.movers, budget)}`;
+${buildPortfolioContext(holdings, watchlist, quotes, signals, movers.data?.movers, budget, history, chartTicker)}`;
       const reply = await groqStream(keys.groq, system, next.slice(-12), keys.groqModel, (_c, full) => setStreaming(full));
       setChat([...next, { role: "model", text: reply }]);
     } catch (e) {

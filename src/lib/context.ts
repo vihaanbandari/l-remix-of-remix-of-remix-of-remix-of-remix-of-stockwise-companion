@@ -1,5 +1,5 @@
 import { aggregatePositions, budgetLeft, computeMomentum, computeTotals, dayChange, fmtPct, fmtSigned, fmtUsd } from "./portfolio";
-import type { Holding, Quote, Signal } from "./types";
+import type { Holding, Quote, Signal, TradeEvent } from "./types";
 import type { Mover } from "./indicators";
 
 const plan = (s?: Signal) =>
@@ -15,6 +15,8 @@ export function buildPortfolioContext(
   signals: Record<string, Signal | undefined> = {},
   movers: Mover[] = [],
   budget: number | null = null,
+  history: TradeEvent[] = [],
+  openTicker: string | null = null,
 ) {
   const b = budgetLeft(budget, holdings);
   const cash = b
@@ -53,6 +55,12 @@ export function buildPortfolioContext(
         })
         .join("\n")
     : "- none";
+  const sells = history.filter((e) => e.kind === "sell");
+  const profit = sells.reduce((a, e) => a + (e.realized ?? 0), 0);
+  const hist = history.length
+    ? history.slice(0, 40).map((e) => `- ${new Date(e.at).toLocaleString()}: ${e.kind}${e.ticker ? ` ${e.ticker}` : ""}${e.shares !== undefined ? ` ${+e.shares.toFixed(4)} sh` : ""}${e.price !== undefined ? ` @ ${fmtUsd(e.price)}` : ""}${e.total !== undefined ? `, total ${fmtUsd(e.total)}` : ""}${e.avgCost !== undefined ? `, paid ${fmtUsd(e.avgCost)}/sh` : ""}${e.realized !== undefined ? `, profit ${fmtSigned(e.realized)}` : ""}${e.cashAfter !== null ? `, cash after ${fmtUsd(e.cashAfter)}` : ""}`).join("\n")
+    : "- none yet";
+  const detail = Object.values(signals).filter((s): s is Signal => !!s).map((s) => `- ${s.ticker} ${fmtUsd(s.price)}: ${s.signal} (${s.confidence}% confidence, ${s.source}) — ${s.rationale}${s.evidence.length ? ` Evidence: ${s.evidence.join("; ")}` : ""}${plan(s)}`).join("\n") || "- none yet";
   return `TODAY: ${new Date().toLocaleString()}
 BUDGET: ${cash}
 PORTFOLIO: ${portfolio}
@@ -63,5 +71,11 @@ ${trades}
 WATCHLIST (not owned):
 ${watch}
 MARKET SCAN — top quick-trade movers last session (not owned unless listed above):
-${movers.length ? movers.map((m) => `- ${m.ticker}: ${fmtUsd(m.price)}, +${m.changePct.toFixed(1)}%, closed at ${Math.round(m.closePos * 100)}% of day range, ${m.risk} risk, scan score ${m.score}`).join("\n") : "- not loaded"}`;
+${movers.length ? movers.map((m) => `- ${m.ticker}: ${fmtUsd(m.price)}, +${m.changePct.toFixed(1)}%, closed at ${Math.round(m.closePos * 100)}% of day range, ${m.risk} risk, scan score ${m.score}`).join("\n") : "- not loaded"}
+TRACKED REALIZED PROFIT: ${fmtSigned(profit)} from ${sells.length} sale(s)
+TRADE HISTORY (newest first, buys, sales, removed buys, capital changes):
+${hist}
+ALL SIGNALS ON SCREEN (with reasoning):
+${detail}
+CHART OPEN RIGHT NOW: ${openTicker ?? "none"} — if the user says "this stock" or "it", they likely mean this one.`;
 }

@@ -20,4 +20,11 @@ describe("AI portfolio context", () => {
     expect(context).toContain("total P/L +$100.00");
     expect(context).not.toContain("UNKNOWN");
   });
+
+  it("includes trade history and total tracked profit", () => {
+    const context = buildPortfolioContext([], [], {}, {}, [], 300, [{ id: "s", kind: "sell", at: 0, ticker: "TSLA", total: 350, realized: 47, cashAfter: 350 }], "TSLA");
+    expect(context).toContain("TRACKED REALIZED PROFIT: +$47.00 from 1 sale(s)");
+    expect(context).toContain("sell TSLA");
+    expect(context).toContain("CHART OPEN RIGHT NOW: TSLA");
+  });
 });
