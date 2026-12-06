@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { Pencil, Wallet } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { budgetLeft, fmtUsd } from "@/lib/portfolio";
+import { budgetLeft, fmtSigned, fmtUsd } from "@/lib/portfolio";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
 export function BudgetBar() {
-  const { budget, setBudget, holdings, savingTrade, ready } = useStore();
+  const { budget, setBudget, holdings, savingTrade, ready, history } = useStore();
+  const profit = history.reduce((a, e) => a + (e.realized ?? 0), 0);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const b = budgetLeft(budget, holdings);
@@ -32,10 +33,11 @@ export function BudgetBar() {
           <p className="truncate text-sm font-semibold">Trading budget</p>
         </div>
         {b && !editing && (
-          <div className="tabular col-span-2 grid grid-cols-3 gap-4 sm:ml-auto sm:flex sm:gap-8">
+          <div className="tabular col-span-2 grid grid-cols-2 gap-4 sm:ml-auto sm:flex sm:gap-8">
             <Cell label="Trading capital" value={fmtUsd(b.budget)} />
             <Cell label="In stocks" value={fmtUsd(b.spent)} />
             <Cell label="Cash left" value={fmtUsd(b.left)} tone={b.left > 0 ? "text-gain" : "text-loss"} big />
+            <Cell label="Total profit" value={fmtSigned(profit)} tone={profit >= 0 ? "text-gain" : "text-loss"} big />
           </div>
         )}
         {b && !editing && (
