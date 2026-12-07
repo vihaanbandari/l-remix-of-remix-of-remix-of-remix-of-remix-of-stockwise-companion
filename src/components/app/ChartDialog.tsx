@@ -179,7 +179,7 @@ function ChartBody({ ticker }: { ticker: string }) {
           ] as const
         ).map(([k, v]) => (
           <div key={k} className="rounded-lg border border-border bg-background/50 p-3">
-            <p className="text-[11px] uppercase tracking-wider text-muted-foreground">{sol ? k : <Term k={k} className="capitalize" />}</p>
+            <p className="text-[11px] uppercase tracking-wider text-muted-foreground">{sol ? k : <Term k={k as "day high" | "day low" | "open" | "volume"} className="capitalize" />}</p>
             <p className="tabular mt-1 font-semibold">{stats.isLoading ? <Spinner /> : v}</p>
           </div>
         ))}

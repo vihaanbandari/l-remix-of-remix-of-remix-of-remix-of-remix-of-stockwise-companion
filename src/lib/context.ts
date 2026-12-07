@@ -1,6 +1,8 @@
 import { aggregatePositions, budgetLeft, computeMomentum, computeTotals, dayChange, fmtPct, fmtSigned, fmtUsd } from "./portfolio";
 import type { Holding, Quote, Signal, TradeEvent } from "./types";
 import type { Mover } from "./indicators";
+import type { SolanaAIContext } from "./solana";
+import { formatQuantity, SOL_TICKER, unitFor } from "./assets";
 
 const plan = (s?: Signal) =>
   s?.setup
@@ -17,6 +19,7 @@ export function buildPortfolioContext(
   budget: number | null = null,
   history: TradeEvent[] = [],
   openTicker: string | null = null,
+  solana: SolanaAIContext | null = null,
 ) {
   const b = budgetLeft(budget, holdings);
   const cash = b
@@ -30,14 +33,14 @@ export function buildPortfolioContext(
         .map((p) => {
           const q = quotes[p.ticker];
           const s = signals[p.ticker];
-          return `- ${p.ticker}: ${p.shares} shares, avg cost ${fmtUsd(p.avgCost)}, now ${p.priced ? fmtUsd(p.price) : "price unknown"}, value ${fmtUsd(p.value)}, P/L ${fmtSigned(p.pl)} (${fmtPct(p.plPct)})${q ? `, today ${fmtPct(q.dp)} (${fmtSigned(p.dayPl)})` : ""}${s ? `, current signal ${s.signal}: ${s.action}` : ""}${plan(s)}`;
+          return `- ${p.ticker}: ${formatQuantity(p.ticker, p.shares)} ${unitFor(p.ticker)}, avg cost ${fmtUsd(p.avgCost)}, now ${p.priced ? fmtUsd(p.price) : "price unknown"}, value ${fmtUsd(p.value)}, P/L ${fmtSigned(p.pl)} (${fmtPct(p.plPct)})${q ? `, ${p.ticker === SOL_TICKER ? "24h" : "today"} ${fmtPct(q.dp)} (${fmtSigned(p.dayPl)})` : ""}${s ? `, current signal ${s.signal}: ${s.action}` : ""}${plan(s)}`;
         })
         .join("\n")
     : "- none yet";
   const trades = holdings.length
     ? [...holdings]
         .sort((a, b) => a.addedAt - b.addedAt)
-        .map((h) => `- ${new Date(h.addedAt).toLocaleDateString()}: bought ${h.shares} ${h.ticker} at ${fmtUsd(h.price)} (${fmtUsd(h.shares * h.price)})`)
+        .map((h) => `- ${new Date(h.addedAt).toLocaleDateString()}: bought ${formatQuantity(h.ticker, h.shares)} ${h.ticker} at ${fmtUsd(h.price)} (${fmtUsd(h.shares * h.price)})`)
         .join("\n")
     : "- none logged";
   const missingPrices = positions.filter((p) => !p.priced).map((p) => p.ticker);
@@ -58,9 +61,15 @@ export function buildPortfolioContext(
   const sells = history.filter((e) => e.kind === "sell");
   const profit = sells.reduce((a, e) => a + (e.realized ?? 0), 0);
   const hist = history.length
-    ? history.slice(0, 40).map((e) => `- ${new Date(e.at).toLocaleString()}: ${e.kind}${e.ticker ? ` ${e.ticker}` : ""}${e.shares !== undefined ? ` ${+e.shares.toFixed(4)} sh` : ""}${e.price !== undefined ? ` @ ${fmtUsd(e.price)}` : ""}${e.total !== undefined ? `, total ${fmtUsd(e.total)}` : ""}${e.avgCost !== undefined ? `, paid ${fmtUsd(e.avgCost)}/sh` : ""}${e.realized !== undefined ? `, profit ${fmtSigned(e.realized)}` : ""}${e.cashAfter !== null ? `, cash after ${fmtUsd(e.cashAfter)}` : ""}`).join("\n")
+    ? history.slice(0, 40).map((e) => `- ${new Date(e.at).toLocaleString()}: ${e.kind}${e.ticker ? ` ${e.ticker}` : ""}${e.shares !== undefined && e.ticker ? ` ${formatQuantity(e.ticker, e.shares)} ${unitFor(e.ticker)}` : ""}${e.price !== undefined ? ` @ ${fmtUsd(e.price)}` : ""}${e.total !== undefined ? `, total ${fmtUsd(e.total)}` : ""}${e.avgCost !== undefined ? `, paid ${fmtUsd(e.avgCost)}/${e.ticker === SOL_TICKER ? "SOL" : "sh"}` : ""}${e.realized !== undefined ? `, profit ${fmtSigned(e.realized)}` : ""}${e.cashAfter !== null ? `, cash after ${fmtUsd(e.cashAfter)}` : ""}`).join("\n")
     : "- none yet";
   const detail = Object.values(signals).filter((s): s is Signal => !!s).map((s) => `- ${s.ticker} ${fmtUsd(s.price)}: ${s.signal} (${s.confidence}% confidence, ${s.source}) — ${s.rationale}${s.evidence.length ? ` Evidence: ${s.evidence.join("; ")}` : ""}${plan(s)}`).join("\n") || "- none yet";
+  const solQuote = quotes[SOL_TICKER];
+  const solFrames = solana ? (["1H", "6H", "1D"] as const).map((frame) => {
+    const s = solana.setups[frame];
+    return `- ${frame}: ${s ? `score ${s.score}, entry ${fmtUsd(s.entry)}, stop ${fmtUsd(s.stop)}, target ${fmtUsd(s.target)}, reward/risk ${s.rr.toFixed(2)}, RSI ${s.rsi.toFixed(0)}, trend ${s.trend}, 5-period ${fmtPct(s.ret5)}` : "not loaded"}`;
+  }).join("\n") : "- not loaded";
+  const solHistory = solana?.backtest ? `${solana.backtest.evaluated} historical 1H setups evaluated; ${solana.backtest.buys} buys; ${solana.backtest.completed} completed; ${solana.backtest.winRate === null ? "no completed hit rate" : `${solana.backtest.winRate.toFixed(1)}% hit target before stop`}; ${solana.backtest.wins} wins and ${solana.backtest.losses} losses. Historical results are not future predictions.` : "not loaded";
   return `TODAY: ${new Date().toLocaleString()}
 BUDGET: ${cash}
 PORTFOLIO: ${portfolio}
@@ -77,5 +86,8 @@ TRADE HISTORY (newest first, buys, sales, removed buys, capital changes):
 ${hist}
 ALL SIGNALS ON SCREEN (with reasoning):
 ${detail}
-CHART OPEN RIGHT NOW: ${openTicker ?? "none"} — if the user says "this stock" or "it", they likely mean this one.`;
+SOLANA DESK: SOL/USD ${solQuote ? `${fmtUsd(solQuote.c)}, rolling 24h ${fmtPct(solQuote.dp)}, high ${fmtUsd(solQuote.h)}, low ${fmtUsd(solQuote.l)}` : "price not loaded"}; crypto trades 24/7.
+${solFrames}
+SOL 1H RULE HISTORY: ${solHistory}
+CHART OPEN RIGHT NOW: ${openTicker ?? "none"} — if the user says "this stock", "this coin" or "it", they likely mean this one.`;
 }
