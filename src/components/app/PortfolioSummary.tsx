@@ -15,7 +15,7 @@ export function PortfolioSummary() {
       <Stat k="value" label="Worth now" value={fmtUsd(t.value)} highlight />
       <Stat k="cost basis" label="Money put in" value={fmtUsd(t.cost)} />
       <Stat k="profit / loss" label="Total profit / loss" value={fmtSigned(t.pl)} sub={fmtPct(t.plPct)} tone={t.pl} />
-      <Stat k="today" label="Today" value={fmtSigned(day.d)} sub={fmtPct(day.dp)} tone={day.d} />
+      <Stat k="today" label="Today / SOL 24h" value={fmtSigned(day.d)} sub={fmtPct(day.dp)} tone={day.d} />
     </section>
   );
 }

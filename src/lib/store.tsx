@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { DEFAULT_GROQ_MODEL, finnhubProfile, finnhubQuote } from "./api";
+import { DEFAULT_GROQ_MODEL, finnhubProfile, finnhubQuote, solanaQuote } from "./api";
+import { isSol, normalizeAsset } from "./assets";
 import type { ApiKeys, ChatMessage, Holding, Quote, TradeEvent } from "./types";
 import { supabase } from "./supabaseClient";
 import { budgetLeft, isTradingAccount, sellPosition, type TradingAccount } from "./portfolio";
@@ -138,7 +139,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       keys,
       setKeys: setKeysState,
       watchlist,
-      addWatch: (t) => {
+      addWatch: (value) => {
+        const t = normalizeAsset(value);
         if (watchlist.includes(t)) return;
         void supabase.from("watchlist").upsert({ ticker: t, position: watchlist.length }).then(({ error }) => dbError(error));
         setWatch((w) => (w.includes(t) ? w : [...w, t]));
@@ -151,10 +153,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       history,
       savingTrade,
       addHolding: async (h) => {
-        if (!Number.isFinite(h.shares) || h.shares <= 0 || !Number.isFinite(h.price) || h.price <= 0) throw new Error("Shares and price must be positive numbers.");
-        const row = { ...h, id: newId(), addedAt: Date.now() };
+        if (!Number.isFinite(h.shares) || h.shares <= 0 || !Number.isFinite(h.price) || h.price <= 0) throw new Error("Quantity and price must be positive numbers.");
+        const ticker = normalizeAsset(h.ticker);
+        const row = { ...h, ticker, id: newId(), addedAt: Date.now() };
         const prev = account.current;
-        await saveAccount(withEvent({ ...prev, holdings: [...prev.holdings, row] }, prev, { kind: "buy", ticker: h.ticker, shares: h.shares, price: h.price, total: h.shares * h.price }));
+        await saveAccount(withEvent({ ...prev, holdings: [...prev.holdings, row] }, prev, { kind: "buy", ticker, shares: h.shares, price: h.price, total: h.shares * h.price }));
       },
       removeHolding: async (id) => {
         const prev = account.current;
@@ -162,7 +165,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const next = { ...prev, holdings: prev.holdings.filter((h) => h.id !== id) };
         await saveAccount(lot ? withEvent(next, prev, { kind: "remove", ticker: lot.ticker, shares: lot.shares, price: lot.price, total: lot.shares * lot.price }) : next);
       },
-      sellHolding: async (ticker, shares, price) => {
+      sellHolding: async (value, shares, price) => {
+        const ticker = normalizeAsset(value);
         const prev = account.current;
         const sale = sellPosition(prev, ticker, shares, price);
         await saveAccount(withEvent({ ...prev, holdings: sale.holdings, budget: sale.budget }, prev, { kind: "sell", ticker, shares, price, total: sale.proceeds, realized: sale.realized, avgCost: sale.cost / shares }));
@@ -203,8 +207,8 @@ export function useQuotes(tickers: string[]) {
   const unique = Array.from(new Set(tickers));
   const results = useQueries({
     queries: unique.map((t) => ({
-      queryKey: ["quote", t, keys.finnhub],
-      queryFn: () => finnhubQuote(t, keys.finnhub),
+      queryKey: ["quote", t, isSol(t) ? "coinbase-public" : keys.finnhub],
+      queryFn: () => isSol(t) ? solanaQuote() : finnhubQuote(t, keys.finnhub),
       enabled: ready,
       refetchInterval: 30_000,
       retry: 1,
@@ -227,7 +231,7 @@ export function useProfile(ticker: string) {
   const { keys, ready } = useStore();
   return useQuery({
     queryKey: ["profile", ticker],
-    queryFn: () => finnhubProfile(ticker, keys.finnhub),
+    queryFn: () => isSol(ticker) ? Promise.resolve({ name: "Solana" }) : finnhubProfile(ticker, keys.finnhub),
     enabled: ready,
     staleTime: Infinity,
     retry: 0,

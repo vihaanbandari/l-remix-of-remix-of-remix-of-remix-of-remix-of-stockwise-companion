@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Trash2, Wallet } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { fmtSigned, fmtUsd } from "@/lib/portfolio";
+import { formatQuantity, isSol, unitFor } from "@/lib/assets";
 import type { TradeEvent } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
@@ -11,7 +12,7 @@ const ICON = { buy: ArrowDownLeft, sell: ArrowUpRight, remove: Trash2, capital: 
 
 function Row({ e }: { e: TradeEvent }) {
   const Icon = ICON[e.kind];
-  const shares = e.shares !== undefined ? +e.shares.toFixed(4) : null;
+  const shares = e.shares !== undefined && e.ticker ? formatQuantity(e.ticker, e.shares) : null;
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 px-4 py-3">
       <span className={`mt-0.5 rounded-full p-1.5 ${e.kind === "sell" ? "bg-gain/15 text-gain" : e.kind === "buy" ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground"}`}>
@@ -20,8 +21,8 @@ function Row({ e }: { e: TradeEvent }) {
       <div className="min-w-0">
         <p className="font-medium">{LABEL[e.kind]}{e.ticker ? ` ${e.ticker}` : ""}</p>
         <p className="tabular text-xs text-muted-foreground">
-          {shares !== null && e.price !== undefined ? `${shares} sh @ ${fmtUsd(e.price)} · ` : ""}
-          {e.kind === "sell" && e.avgCost !== undefined ? `paid ${fmtUsd(e.avgCost)}/sh · ` : ""}
+          {shares !== null && e.price !== undefined && e.ticker ? `${shares} ${unitFor(e.ticker)} @ ${fmtUsd(e.price)} · ` : ""}
+          {e.kind === "sell" && e.avgCost !== undefined ? `paid ${fmtUsd(e.avgCost)}/${e.ticker && isSol(e.ticker) ? "SOL" : "sh"} · ` : ""}
           {new Date(e.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
         </p>
         {e.cashAfter !== null && <p className="tabular text-xs text-muted-foreground">Cash left after: {fmtUsd(e.cashAfter)}</p>}

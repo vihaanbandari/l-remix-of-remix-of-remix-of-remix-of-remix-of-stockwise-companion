@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { dailyBars, groqGenerate } from "./api";
+import { formatQuantity, isSol, SOL_TICKER, unitFor } from "./assets";
 import { computeSetup, setupSignal, type DailyBar, type TradeSetup } from "./indicators";
 import { actionFor, aggregatePositions, computeMomentum, fmtPct, fmtUsd, isBigMove, scoreToSignal, technicalEvidence } from "./portfolio";
 import { useQuotes, useStore } from "./store";
@@ -32,8 +33,8 @@ function cachedBars(t: string) {
 
 export function setupEvidence(s: TradeSetup): string[] {
   return [
-    `Trend ${s.trend.toLowerCase()}: price ${fmtUsd(s.entry)} vs 20-day avg ${fmtUsd(s.sma20)}${isNaN(s.sma50) ? "" : ` and 50-day ${fmtUsd(s.sma50)}`}.`,
-    `RSI ${s.rsi.toFixed(0)}${s.rsi > 70 ? " (stretched)" : s.rsi < 30 ? " (oversold)" : ""}; ${fmtPct(s.ret5)} over 5 days; volume ${s.rvol.toFixed(1)}× normal.`,
+    `Trend ${s.trend.toLowerCase()}: price ${fmtUsd(s.entry)} vs 20-period avg ${fmtUsd(s.sma20)}${isNaN(s.sma50) ? "" : ` and 50-period ${fmtUsd(s.sma50)}`}.`,
+    `RSI ${s.rsi.toFixed(0)}${s.rsi > 70 ? " (stretched)" : s.rsi < 30 ? " (oversold)" : ""}; ${fmtPct(s.ret5)} over 5 periods; volume ${s.rvol.toFixed(1)}× normal.`,
     `Stop ${fmtUsd(s.stop)} (-${s.riskPct.toFixed(1)}%), target ${fmtUsd(s.target)} (+${s.rewardPct.toFixed(1)}%) = ${s.rr.toFixed(1)}:1 reward/risk.`,
   ];
 }
@@ -56,7 +57,7 @@ function technical(t: string, q: Quote, held: boolean, setup?: TradeSetup): Sign
     price: q.c,
     signal,
     confidence: Math.round(Math.min(90, 40 + Math.abs(m.score) / 2)),
-    rationale: `${m.changePct >= 0 ? "Up" : "Down"} ${Math.abs(m.changePct).toFixed(2)}% today.`,
+    rationale: `${m.changePct >= 0 ? "Up" : "Down"} ${Math.abs(m.changePct).toFixed(2)}% ${isSol(t) ? "over 24h" : "today"}.`,
     action: actionFor(signal, held),
     evidence: technicalEvidence(q),
     checkedAt: Date.now(),
@@ -67,9 +68,9 @@ function technical(t: string, q: Quote, held: boolean, setup?: TradeSetup): Sign
 /** Keeps one signal per stock and re-asks the AI when a stock moves 2%+ since its last check, or every 15 min. */
 export function SignalsProvider({ children }: { children: ReactNode }) {
   const { keys, holdings, watchlist, ready, chartTicker } = useStore();
-  // The open chart's stock is always tracked so Hot Movers/search picks get a signal.
+  // SOL is always live; the open chart is tracked too so Hot Movers/search picks get a signal.
   const tickers = useMemo(() => {
-    const base = Array.from(new Set([...holdings.map((h) => h.ticker), ...watchlist])).slice(0, 12);
+    const base = Array.from(new Set([SOL_TICKER, ...holdings.map((h) => h.ticker), ...watchlist])).slice(0, 12);
     return chartTicker && !base.includes(chartTicker) ? [...base, chartTicker] : base;
   }, [holdings, watchlist, chartTicker]);
   const { quotes } = useQuotes(tickers);
@@ -128,18 +129,18 @@ export function SignalsProvider({ children }: { children: ReactNode }) {
           const m = computeMomentum(q);
           const p = positions.find((x) => x.ticker === t);
           const pos = p
-            ? `USER OWNS ${p.shares} shares, avg cost ${fmtUsd(p.avgCost)}, P/L ${fmtUsd(p.pl)} (${fmtPct(p.plPct)})`
+            ? `USER OWNS ${formatQuantity(t, p.shares)} ${unitFor(t)}, avg cost ${fmtUsd(p.avgCost)}, P/L ${fmtUsd(p.pl)} (${fmtPct(p.plPct)})`
             : "user does not own it";
           const s = setups[t];
           const tech = s
             ? ` DAILY: trend ${s.trend}, 20d avg ${s.sma20.toFixed(2)}, 50d avg ${isNaN(s.sma50) ? "n/a" : s.sma50.toFixed(2)}, RSI14 ${s.rsi.toFixed(0)}, 5-day ${s.ret5.toFixed(1)}%, rel. volume ${s.rvol.toFixed(1)}x, ATR ${s.atrPct.toFixed(1)}% (${s.risk} risk), 20d high ${s.high20.toFixed(2)}, quick-trade score ${s.score}. PLAN: stop ${s.stop.toFixed(2)} (-${s.riskPct.toFixed(1)}%), target ${s.target.toFixed(2)} (+${s.rewardPct.toFixed(1)}%), reward/risk ${s.rr.toFixed(2)}.`
             : " (no daily history yet — judge from today only, lower confidence)";
-          return `${t}: price ${q.c}, change ${q.dp.toFixed(2)}%, open ${q.o}, high ${q.h}, low ${q.l}, prev close ${q.pc}, gap ${m.gapPct.toFixed(2)}%, day-range position ${(m.rangePosition * 100).toFixed(0)}%, momentum ${m.score}.${tech} ${pos}.`;
+          return `${t}${isSol(t) ? " (Solana, crypto trades 24/7; change/open/high/low are rolling 24h)" : ""}: price ${q.c}, change ${q.dp.toFixed(2)}%, open ${q.o}, high ${q.h}, low ${q.l}, previous/24h open ${q.pc}, gap ${m.gapPct.toFixed(2)}%, range position ${(m.rangePosition * 100).toFixed(0)}%, momentum ${m.score}.${tech} ${pos}.`;
         })
         .join("\n");
       const text = await groqGenerate(
         keys.groq,
-        `You run a short-term trading desk (holding 1–10 days) aiming for the fastest high-reward moves while cutting losers quickly. Rules: favor uptrends with rising volume and RSI 50–70; avoid buying RSI > 78 or downtrends; never call BUY when reward/risk < 1.5; if the user owns it and price is at or below the stop, say sell; if it's near the target, suggest taking profit. Mention the stop and target prices in the action when buying or holding. For each ticker return JSON {"signals":[{"ticker":string,"signal":one of ${SIGNAL_LABELS.map((l) => `"${l}"`).join(", ")},"confidence":integer 0-100,"action":short plain next step under 14 words written for whether the user owns it (e.g. "Hold your shares", "Sell about half", "Wait for a dip below $180"),"rationale":one plain sentence under 18 words naming the risk,"evidence":[exactly 3 short facts, each citing a real number from the data]}]}. No jargon. Use only the data given. Return only JSON.`,
+        `You run a short-term stock and SOL trading desk (holding 1–10 days) aiming for the fastest high-reward moves while cutting losers quickly. Rules: favor uptrends with rising volume and RSI 50–70; avoid buying RSI > 78 or downtrends; never call BUY when reward/risk < 1.5; if the user owns it and price is at or below the stop, say sell; if it's near the target, suggest taking profit. SOL trades 24/7 and is highly volatile; its quote change is rolling 24h. Confidence is evidence strength, not win probability; never promise accuracy or profit. Mention the stop and target prices in the action when buying or holding. For each ticker return JSON {"signals":[{"ticker":string,"signal":one of ${SIGNAL_LABELS.map((l) => `"${l}"`).join(", ")},"confidence":integer 0-100,"action":short plain next step under 14 words written for whether the user owns it (e.g. "Hold your shares", "Sell about half", "Wait for a dip below $180"),"rationale":one plain sentence under 18 words naming the risk,"evidence":[exactly 3 short facts, each citing a real number from the data]}]}. No jargon. Use only the data given. Return only JSON.`,
         [{ role: "user", text: data }],
         true,
         keys.groqModel,
@@ -194,9 +195,9 @@ export function SignalsProvider({ children }: { children: ReactNode }) {
       if (!q) return false;
       const s = signals[t];
       if (!s) return true;
-      if (isBigMove(s.price, q.c, BIG_MOVE_PCT)) { moved.push(t); return true; }
+      if (isBigMove(s.price, q.c, isSol(t) ? 1 : BIG_MOVE_PCT)) { moved.push(t); return true; }
       if (setups[t] && !s.setup) return true;
-      return heldChanged || now - s.checkedAt > MAX_AGE;
+      return heldChanged || now - s.checkedAt > (isSol(t) ? 5 * 60_000 : MAX_AGE);
     });
     if (due.length)
       void analyze(due, moved.length ? `Big move in ${moved.join(", ")} — signal rechecked.` : undefined);

@@ -35,7 +35,7 @@ export function BudgetBar() {
         {b && !editing && (
           <div className="tabular col-span-2 grid grid-cols-2 gap-4 sm:ml-auto sm:flex sm:gap-8">
             <Cell label="Trading capital" value={fmtUsd(b.budget)} />
-            <Cell label="In stocks" value={fmtUsd(b.spent)} />
+            <Cell label="In assets" value={fmtUsd(b.spent)} />
             <Cell label="Cash left" value={fmtUsd(b.left)} tone={b.left > 0 ? "text-gain" : "text-loss"} big />
             <Cell label="Total profit" value={fmtSigned(profit)} tone={profit >= 0 ? "text-gain" : "text-loss"} big />
           </div>

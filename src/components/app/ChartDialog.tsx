@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { polygonBars, polygonDayStats, type Range } from "@/lib/api";
+import { polygonBars, polygonDayStats, solanaBars, solanaDayStats, type Range } from "@/lib/api";
+import { formatQuantity, isSol, unitFor } from "@/lib/assets";
 import { fmtPct, fmtUsd, fmtVol } from "@/lib/portfolio";
 import { useStore } from "@/lib/store";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -39,18 +40,19 @@ export function ChartDialog() {
 function ChartBody({ ticker }: { ticker: string }) {
   const { keys, holdings } = useStore();
   const { signals, quotes, checking, recheck } = useSignals();
+  const sol = isSol(ticker);
   const sig = signals[ticker];
   const pos = aggregatePositions(holdings.filter((h) => h.ticker === ticker), quotes)[0];
   const [range, setRange] = useState<Range>("1M");
   const bars = useQuery({
-    queryKey: ["bars", ticker, range, keys.polygon],
-    queryFn: () => polygonBars(ticker, range, keys.polygon),
+    queryKey: ["bars", ticker, range, sol ? "coinbase-public" : keys.polygon],
+    queryFn: () => sol ? solanaBars(range) : polygonBars(ticker, range, keys.polygon),
     retry: 0,
     staleTime: 60_000,
   });
   const stats = useQuery({
-    queryKey: ["daystats", ticker, keys.polygon],
-    queryFn: () => polygonDayStats(ticker, keys.polygon),
+    queryKey: ["daystats", ticker, sol ? "coinbase-public" : keys.polygon],
+    queryFn: () => sol ? solanaDayStats() : polygonDayStats(ticker, keys.polygon),
     retry: 0,
     staleTime: 5 * 60_000,
   });
@@ -83,7 +85,7 @@ function ChartBody({ ticker }: { ticker: string }) {
             </span>
           )}
         </SheetTitle>
-        <SheetDescription>What to do with this stock right now, and why.</SheetDescription>
+        <SheetDescription>{sol ? "SOL/USD signals and a quick-trade plan. Rolling 24h stats." : "What to do with this stock right now, and why."}</SheetDescription>
       </SheetHeader>
       <div className="space-y-5 p-5">
       <section aria-label="Signal" className="rounded-xl border border-primary/30 bg-background/60 p-4 shadow-(--shadow-elegant)">
@@ -103,7 +105,7 @@ function ChartBody({ ticker }: { ticker: string }) {
             </div>
             <p className="mt-3 font-display text-xl font-semibold leading-snug">{sig.action}</p>
             <p className="mt-1 text-sm text-muted-foreground">{sig.rationale}</p>
-            {sig.setup && <TradePlan setup={sig.setup} />}
+            {sig.setup && <TradePlan setup={sig.setup} ticker={ticker} />}
             <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Evidence</p>
             <ul className="mt-2 space-y-1.5 text-sm">
               {sig.evidence.map((e) => (
@@ -115,12 +117,12 @@ function ChartBody({ ticker }: { ticker: string }) {
             </p>
           </>
         ) : (
-          <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> Checking this stock…</p>
+          <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground"><Spinner /> Checking this asset…</p>
         )}
       </section>
       {pos && (
         <section aria-label="Your position" className="grid grid-cols-3 gap-2">
-          <Mini label={<Term k="shares">You own</Term>} value={`${+pos.shares.toFixed(4)} sh`} />
+          <Mini label={sol ? "You own" : <Term k="shares">You own</Term>} value={`${formatQuantity(ticker, pos.shares)} ${unitFor(ticker)}`} />
           <Mini label={<Term k="avg cost">Avg cost</Term>} value={fmtUsd(pos.avgCost)} />
           <Mini label={<Term k="profit / loss">Profit / loss</Term>} value={<span className={pos.pl >= 0 ? "text-gain" : "text-loss"}>{fmtSigned(pos.pl)}</span>} />
         </section>
@@ -170,14 +172,14 @@ function ChartBody({ ticker }: { ticker: string }) {
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {(
           [
-            ["day high", stats.data ? fmtUsd(stats.data.h) : "—"],
-            ["day low", stats.data ? fmtUsd(stats.data.l) : "—"],
-            ["open", stats.data ? fmtUsd(stats.data.o) : "—"],
-            ["volume", stats.data ? fmtVol(stats.data.v) : "—"],
+            [sol ? "24h high" : "day high", stats.data ? fmtUsd(stats.data.h) : "—"],
+            [sol ? "24h low" : "day low", stats.data ? fmtUsd(stats.data.l) : "—"],
+            [sol ? "24h open" : "open", stats.data ? fmtUsd(stats.data.o) : "—"],
+            [sol ? "SOL volume" : "volume", stats.data ? fmtVol(stats.data.v) : "—"],
           ] as const
         ).map(([k, v]) => (
           <div key={k} className="rounded-lg border border-border bg-background/50 p-3">
-            <p className="text-[11px] uppercase tracking-wider text-muted-foreground"><Term k={k} className="capitalize" /></p>
+            <p className="text-[11px] uppercase tracking-wider text-muted-foreground">{sol ? k : <Term k={k} className="capitalize" />}</p>
             <p className="tabular mt-1 font-semibold">{stats.isLoading ? <Spinner /> : v}</p>
           </div>
         ))}
@@ -196,10 +198,10 @@ function Mini({ label, value }: { label: React.ReactNode; value: React.ReactNode
   );
 }
 
-function TradePlan({ setup: s }: { setup: TradeSetup }) {
+function TradePlan({ setup: s, ticker }: { setup: TradeSetup; ticker: string }) {
   const { holdings, budget } = useStore();
   const cash = budgetLeft(budget, holdings)?.left ?? 0;
-  const size = allInSize(cash, s);
+  const size = allInSize(cash, s, isSol(ticker) ? 6 : 2);
   return (
     <div className="mt-4 rounded-xl border border-border bg-background/40 p-3">
       <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Trade plan</p>
@@ -214,7 +216,7 @@ function TradePlan({ setup: s }: { setup: TradeSetup }) {
       </p>
       {size.shares > 0 && (
         <p className="mt-1 text-xs text-muted-foreground">
-          <Term k="position size">All in</Term>: your {fmtUsd(cash)} left buys about {size.shares} shares. Target makes {fmtUsd(size.rewardUsd)}; stop loses {fmtUsd(size.riskUsd)}.
+          <Term k="position size">All in</Term>: your {fmtUsd(cash)} left buys about {formatQuantity(ticker, size.shares)} {unitFor(ticker)}. Target makes {fmtUsd(size.rewardUsd)}; stop loses {fmtUsd(size.riskUsd)}.
         </p>
       )}
     </div>

@@ -130,11 +130,49 @@ export function positionSize(account: number, s: Pick<TradeSetup, "entry" | "sto
   return { shares, cost: shares * s.entry, riskUsd: shares * perShare };
 }
 
-/** Aggressive all-in sizing: put all available cash into one trade (fractional shares, rounded down to 0.01). */
-export function allInSize(cash: number, s: Pick<TradeSetup, "entry" | "stop" | "target">) {
+/** Aggressive all-in sizing: put all available cash into one trade, rounded down to the asset's supported precision. */
+export function allInSize(cash: number, s: Pick<TradeSetup, "entry" | "stop" | "target">, precision = 2) {
   if (cash <= 0 || s.entry <= 0) return { shares: 0, cost: 0, riskUsd: 0, rewardUsd: 0 };
-  const shares = Math.floor((cash / s.entry) * 100) / 100;
+  const factor = 10 ** precision;
+  const shares = Math.floor((cash / s.entry) * factor) / factor;
   return { shares, cost: shares * s.entry, riskUsd: shares * Math.max(0, s.entry - s.stop), rewardUsd: shares * Math.max(0, s.target - s.entry) };
+}
+
+export type BacktestResult = {
+  evaluated: number;
+  buys: number;
+  completed: number;
+  wins: number;
+  losses: number;
+  winRate: number | null;
+};
+
+/**
+ * Replays closed candles without looking ahead. Each historical BUY must hit its target
+ * before its stop within `horizon` candles; if both occur in one candle, count a loss.
+ * This measures these deterministic rules, not the AI and not future performance.
+ */
+export function backtestSignals(bars: DailyBar[], horizon = 12): BacktestResult {
+  const result: BacktestResult = { evaluated: 0, buys: 0, completed: 0, wins: 0, losses: 0, winRate: null };
+  for (let i = 50; i < bars.length - 1; i++) {
+    const setup = computeSetup(bars.slice(0, i + 1));
+    if (!setup) continue;
+    result.evaluated++;
+    const signal = setupSignal(setup, false);
+    if (signal !== "BUY" && signal !== "STRONG BUY") continue;
+    result.buys++;
+    for (const future of bars.slice(i + 1, i + 1 + horizon)) {
+      const stopped = future.l <= setup.stop;
+      const target = future.h >= setup.target;
+      if (!stopped && !target) continue;
+      result.completed++;
+      if (stopped) result.losses++;
+      else result.wins++;
+      break;
+    }
+  }
+  result.winRate = result.completed > 0 ? (result.wins / result.completed) * 100 : null;
+  return result;
 }
 
 export type Mover = { ticker: string; price: number; changePct: number; volume: number; dollarVol: number; rangePct: number; closePos: number; score: number; risk: RiskLevel };

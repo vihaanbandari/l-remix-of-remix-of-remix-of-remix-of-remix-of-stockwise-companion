@@ -6,6 +6,7 @@ import { buildPortfolioContext } from "@/lib/context";
 import { useStore } from "@/lib/store";
 import { useSignals } from "@/lib/signals";
 import { useMovers } from "@/lib/movers";
+import { useSolanaDesk } from "@/lib/solana";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "./Markdown";
 
@@ -17,6 +18,7 @@ const RULES = `How to answer:
 - You can see everything in the app: budget, cash, total profit, trade history, positions, watchlist, every signal with its reasoning, the market scan and which chart is open. You can see all of the user's trades, positions, profit/loss and signals below; use them, never ask the user for them.
 - If data is missing (e.g. no price), say so in one line.
 - This is an aggressive small-account desk: the user wants maximum upside and puts ALL available cash into one top play. Trades are held days, not years. Rank ideas by size of upside and speed; any stock price is fine.
+- For SOL, use the dedicated SOLANA DESK data: compare 1H, 6H and 1D setups, quote change is rolling 24h, and quantities are SOL rather than shares. Historical hit rate is not a forecast; never promise 90% accuracy or guaranteed profit.
 - For any buy, give entry, stop and target, the risk level, and exactly how many shares the CASH LEFT TO TRADE buys (all in), plus the dollar gain at target and dollar loss at stop. Always say how much cash is left after the buy.
 - If cash left is $0 or less, say so and suggest which holding to sell first to free up money.
 - To find new opportunities, use the MARKET SCAN list; say they need a full check (add to watchlist) before buying, and mention in one short line that HIGH risk names can drop fast.
@@ -27,12 +29,13 @@ export function AiChat() {
   const { keys, holdings, watchlist, chat, setChat, budget, history, chartTicker } = useStore();
   const { quotes, signals } = useSignals();
   const movers = useMovers();
+  const solana = useSolanaDesk();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [streaming, setStreaming] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const firstTicker = holdings[0]?.ticker ?? watchlist[0] ?? "AAPL";
-  const chips = ["How am I doing overall?", `Should I hold or sell ${firstTicker}?`, "Which of my stocks is doing worst?", "Find me the best quick trade right now", "Explain my signals simply"];
+  const chips = ["How am I doing overall?", "What's the best SOL setup right now?", `Should I hold or sell ${firstTicker}?`, "Which of my stocks is doing worst?", "Find me the best quick trade right now", "Explain my signals simply"];
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "nearest" });
@@ -46,11 +49,11 @@ export function AiChat() {
     setInput("");
     setBusy(true);
     try {
-      const system = `You are a friendly, direct trading helper for a short-term trader who buys US stocks on Cash App (fractional shares, no options) and is growing a small account and wants quick, maximum-profit trades.
+      const system = `You are a friendly, direct trading helper for a short-term trader who tracks US stocks and SOL (fractional quantities, no options) and is growing a small account and wants quick, maximum-profit trades.
 
 ${RULES}
 
-${buildPortfolioContext(holdings, watchlist, quotes, signals, movers.data?.movers, budget, history, chartTicker)}`;
+${buildPortfolioContext(holdings, watchlist, quotes, signals, movers.data?.movers, budget, history, chartTicker, { setups: solana.setups, backtest: solana.backtest })}`;
       const reply = await groqStream(keys.groq, system, next.slice(-12), keys.groqModel, (_c, full) => setStreaming(full));
       setChat([...next, { role: "model", text: reply }]);
     } catch (e) {

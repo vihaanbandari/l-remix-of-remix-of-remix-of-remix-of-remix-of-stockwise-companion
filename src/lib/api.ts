@@ -1,4 +1,5 @@
 import type { ChatMessage, Quote } from "./types";
+import { isSol } from "./assets";
 import { trackedFetch } from "./rate-limits";
 
 export class ApiError extends Error {
@@ -76,6 +77,7 @@ export async function polygonDayStats(ticker: string, key: string): Promise<Bar 
 
 /** ~6 months of daily bars for indicators (RSI, ATR, moving averages). */
 export async function dailyBars(ticker: string, key: string): Promise<Bar[]> {
+  if (isSol(ticker)) return solanaCandles(86400, 180);
   const to = new Date();
   const from = new Date();
   from.setDate(from.getDate() - 180);
@@ -89,6 +91,58 @@ export async function groupedDaily(date: string, key: string): Promise<(Bar & { 
   const r = await trackedFetch("massive", Boolean(key.trim()), massiveUrl(`v2/aggs/grouped/locale/us/market/stocks/${date}?adjusted=true`, key));
   if (!r.ok) throw new ApiError("Polygon", describe("Polygon", r.status), r.status);
   return ((await r.json()) as { results?: (Bar & { T: string })[] }).results ?? [];
+}
+
+/* ---------- Coinbase Exchange: public SOL/USD market data (no API key) ---------- */
+const COINBASE_SOL = "https://api.exchange.coinbase.com/products/SOL-USD";
+type CoinbaseStats = { open: string; high: string; low: string; last: string; volume: string };
+type CoinbaseCandle = [time: number, low: number, high: number, open: number, close: number, volume: number];
+
+async function coinbaseStats(): Promise<CoinbaseStats> {
+  const r = await fetch(`${COINBASE_SOL}/stats`);
+  if (!r.ok) throw new ApiError("Coinbase", r.status === 429 ? "Coinbase public data is busy. Try again shortly." : `Coinbase request failed (${r.status}).`, r.status);
+  return (await r.json()) as CoinbaseStats;
+}
+
+/** SOL quote mapped to the same shape as stocks; change is a rolling 24 hours because crypto never closes. */
+export async function solanaQuote(): Promise<Quote> {
+  const s = await coinbaseStats();
+  const c = Number(s.last), pc = Number(s.open);
+  if (![c, pc].every((n) => Number.isFinite(n) && n > 0)) throw new ApiError("Coinbase", "No SOL/USD quote is available right now.");
+  return { c, pc, d: c - pc, dp: ((c - pc) / pc) * 100, h: Number(s.high), l: Number(s.low), o: pc };
+}
+
+export async function solanaDayStats(): Promise<Bar> {
+  const s = await coinbaseStats();
+  return { t: Date.now(), o: Number(s.open), h: Number(s.high), l: Number(s.low), c: Number(s.last), v: Number(s.volume) };
+}
+
+export type SolanaGranularity = 300 | 3600 | 21600 | 86400;
+
+/** Recent SOL candles, oldest first. Coinbase allows at most 300 public candles per request. */
+export async function solanaCandles(granularity: SolanaGranularity, count = 300): Promise<Bar[]> {
+  const periods = Math.max(1, Math.min(300, Math.floor(count)));
+  const end = new Date();
+  const start = new Date(end.getTime() - periods * granularity * 1000);
+  const params = new URLSearchParams({ granularity: String(granularity), start: start.toISOString(), end: end.toISOString() });
+  const r = await fetch(`${COINBASE_SOL}/candles?${params}`);
+  if (!r.ok) throw new ApiError("Coinbase", r.status === 429 ? "Coinbase public data is busy. Try again shortly." : `Coinbase candles failed (${r.status}).`, r.status);
+  const rows = (await r.json()) as CoinbaseCandle[];
+  return rows
+    .filter((row) => Array.isArray(row) && row.length >= 6)
+    .map(([time, low, high, open, close, volume]) => ({ t: time * 1000, o: open, h: high, l: low, c: close, v: volume }))
+    .sort((a, b) => a.t - b.t);
+}
+
+export function solanaBars(range: Range): Promise<Bar[]> {
+  const cfg = {
+    "1D": { granularity: 300, count: 288 },
+    "1W": { granularity: 3600, count: 168 },
+    "1M": { granularity: 21600, count: 120 },
+    "3M": { granularity: 86400, count: 90 },
+  } as const;
+  const selected = cfg[range];
+  return solanaCandles(selected.granularity, selected.count);
 }
 
 /* ---------- Groq: AI (OpenAI-compatible) ---------- */

@@ -8,3 +8,7 @@
 - [x] Add full and partial FIFO sales, actual sale proceeds, and updated all-in sizing
 - [x] Verify sales persistence, failure handling, live prices, chart data, AI cash amounts, and navigation
 - [x] Verify the mobile overflow correction found during app checks
+- [ ] Add SOL/USD quotes and charts using Coinbase public data (SOL only)
+- [ ] Add a multi-timeframe Solana trade desk and measured historical signal results
+- [ ] Integrate SOL with holdings, FIFO sales, watchlist, sizing, and AI context
+- [ ] Run focused tests and verify Solana flows in the browser

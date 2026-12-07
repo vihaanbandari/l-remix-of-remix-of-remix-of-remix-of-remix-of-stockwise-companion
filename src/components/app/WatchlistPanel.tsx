@@ -3,6 +3,7 @@ import { Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { useProfile, useQuotes, useStore } from "@/lib/store";
 import { fmtUsd } from "@/lib/portfolio";
+import { normalizeAsset, validAssetTicker } from "@/lib/assets";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Change, Spinner } from "./Change";
@@ -14,8 +15,8 @@ export function WatchlistPanel({ compact = false }: { compact?: boolean }) {
   const [t, setT] = useState("");
   const add = (e: React.FormEvent) => {
     e.preventDefault();
-    const v = t.trim().toUpperCase();
-    if (!/^[A-Z.]{1,6}$/.test(v)) { toast.error("Enter a valid US ticker, e.g. NVDA."); return; }
+    const v = normalizeAsset(t);
+    if (!validAssetTicker(v)) { toast.error("Enter a US stock ticker or SOL, e.g. NVDA or SOL."); return; }
     if (watchlist.includes(v)) { toast.info(`${v} is already on your watchlist.`); return; }
     addWatch(v);
     setT("");
@@ -24,11 +25,11 @@ export function WatchlistPanel({ compact = false }: { compact?: boolean }) {
     <section className="rounded-xl border border-border bg-card">
       <div className="border-b border-border p-4">
         <h2 className="font-semibold">Watchlist</h2>
-        <p className="text-xs text-muted-foreground">Live prices from Finnhub · tap a stock for its chart</p>
+        <p className="text-xs text-muted-foreground">Live stock and SOL prices · tap an asset for its chart</p>
       </div>
       {!compact && (
         <form onSubmit={add} className="flex gap-2 border-b border-border p-4">
-          <Input aria-label="Add ticker" placeholder="Add ticker (e.g. AMZN)" value={t} onChange={(e) => setT(e.target.value)} />
+          <Input aria-label="Add ticker" placeholder="Add AMZN or SOL" value={t} onChange={(e) => setT(e.target.value)} />
           <Button type="submit"><Plus className="h-4 w-4" /> Add</Button>
         </form>
       )}

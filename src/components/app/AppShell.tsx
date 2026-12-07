@@ -62,7 +62,7 @@ function Brand() {
       </div>
       <div className="leading-tight">
         <p className="text-sm font-semibold tracking-tight">Ticker Desk</p>
-        <p className="text-[11px] text-muted-foreground">Cash App companion</p>
+        <p className="text-[11px] text-muted-foreground">Stocks + SOL companion</p>
       </div>
     </div>
   );
