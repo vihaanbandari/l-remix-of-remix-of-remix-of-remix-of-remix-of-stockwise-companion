@@ -26,7 +26,7 @@ export function BudgetBar() {
   };
 
   return (
-    <section className="rounded-2xl border border-primary/40 bg-(image:--gradient-card) p-4 shadow-(--shadow-elegant)">
+    <section className="rounded-2xl border border-primary/40 bg-budget p-4 shadow-(--shadow-elegant)">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 sm:flex sm:flex-wrap">
         <div className="flex min-w-0 items-center gap-2">
           <Wallet className="size-5 shrink-0 text-primary" />

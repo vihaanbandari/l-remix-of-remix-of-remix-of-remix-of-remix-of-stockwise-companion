@@ -40,6 +40,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-budget: var(--budget);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
@@ -87,6 +88,7 @@
   --background: oklch(0.16 0.02 255);
   --foreground: oklch(0.968 0.007 247.896);
   --card: oklch(0.205 0.024 255);
+  --budget: oklch(0 0 0);
   --card-foreground: oklch(0.968 0.007 247.896);
   --popover: oklch(0.24 0.026 255);
   --popover-foreground: oklch(0.968 0.007 247.896);
